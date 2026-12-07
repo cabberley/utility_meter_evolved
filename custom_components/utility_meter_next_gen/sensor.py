@@ -512,6 +512,7 @@ async def async_setup_platform(
         return
 
     meters = []
+    tariff_sensors = []
     for conf in discovery_info.values():
         meter = conf[CONF_METER]
         conf_meter_source = hass.data[DATA_UTILITY][meter][CONF_SOURCE_SENSOR]
@@ -583,7 +584,9 @@ async def async_setup_platform(
             sensor_always_available=conf_sensor_always_available,
         )
         meters.append(meter_sensor)
+        tariff_sensors.append((meter, meter_sensor))
 
+    for meter, meter_sensor in tariff_sensors:
         hass.data[DATA_UTILITY][meter][DATA_TARIFF_SENSORS].append(meter_sensor)
 
     async_add_entities(meters)

@@ -1,5 +1,6 @@
 """Tests for configurable weekly meter start days."""
 
+from asyncio import CancelledError
 from threading import get_ident
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -25,6 +26,7 @@ from custom_components.utility_meter_next_gen.const import (
     CONF_SOURCE_CALC_SENSOR,
     CONF_SOURCE_SENSOR,
     CONF_TARIFF_ENTITY,
+    CONF_TARIFF,
     CONF_TARIFFS,
     CONF_WEEK_START_DAY,
     DATA_TARIFF_SENSORS,
@@ -143,6 +145,72 @@ async def test_setup_resolves_week_start_in_executor(
 
     resolver.assert_called_once_with(configured_day, "en", country)
     assert meter_sensor.call_args.kwargs["week_start_day"] == expected
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, CancelledError])
+async def test_platform_stages_tariff_sensors_until_locale_resolution_succeeds(
+    hass: HomeAssistant, error_type: type[BaseException]
+) -> None:
+    """Failed setup leaves shared tariff sensors unchanged and can be retried."""
+    options = {
+        CONF_SOURCE_SENSOR: "sensor.energy",
+        CONF_SOURCE_CALC_SENSOR: None,
+        CONF_SOURCE_CALC_MULTIPLIER: 1,
+        CONF_CONFIG_CALIBRATE_VALUE: 0,
+        CONF_CONFIG_CALIBRATE_CALC_VALUE: 0,
+        CONF_METER_TYPE: WEEKLY,
+        CONF_METER_OFFSET: {"days": 0, "hours": 0, "minutes": 0},
+        CONF_METER_DELTA_VALUES: False,
+        CONF_METER_NET_CONSUMPTION: False,
+        CONF_METER_PERIODICALLY_RESETTING: True,
+        CONF_SENSOR_ALWAYS_AVAILABLE: False,
+    }
+    existing_sensor = MagicMock()
+    hass.data[DATA_UTILITY] = {
+        "energy": {**options, DATA_TARIFF_SENSORS: [existing_sensor]},
+        "other_energy": {**options, DATA_TARIFF_SENSORS: []},
+    }
+    discovery_info = {
+        "peak": {**options, CONF_METER: "energy", CONF_TARIFF: "peak"},
+        "offpeak": {**options, CONF_METER: "energy", CONF_TARIFF: "offpeak"},
+        "other": {**options, CONF_METER: "other_energy"},
+    }
+    add_entities = MagicMock()
+    platform = MagicMock()
+    with (
+        patch.object(hass, "async_add_executor_job", new_callable=AsyncMock) as resolve,
+        patch(
+            "custom_components.utility_meter_next_gen.sensor.UtilityMeterSensor"
+        ) as meter_sensor,
+        patch(
+            "custom_components.utility_meter_next_gen.sensor.entity_platform.async_get_current_platform",
+            return_value=platform,
+        ),
+    ):
+        resolve.side_effect = [1, error_type()]
+        with pytest.raises(error_type):
+            await async_setup_platform(hass, {}, add_entities, discovery_info)
+
+        assert meter_sensor.call_count == 1
+        assert hass.data[DATA_UTILITY]["energy"][DATA_TARIFF_SENSORS] == [
+            existing_sensor
+        ]
+        assert hass.data[DATA_UTILITY]["other_energy"][DATA_TARIFF_SENSORS] == []
+        add_entities.assert_not_called()
+        platform.async_register_entity_service.assert_not_called()
+
+        sensors = [MagicMock(), MagicMock(), MagicMock()]
+        meter_sensor.side_effect = sensors
+        resolve.side_effect = None
+        resolve.return_value = 1
+        await async_setup_platform(hass, {}, add_entities, discovery_info)
+
+    add_entities.assert_called_once_with(sensors)
+    assert hass.data[DATA_UTILITY]["energy"][DATA_TARIFF_SENSORS] == [
+        existing_sensor,
+        *sensors[:2],
+    ]
+    assert hass.data[DATA_UTILITY]["other_energy"][DATA_TARIFF_SENSORS] == [sensors[2]]
 
 
 @pytest.mark.parametrize(
