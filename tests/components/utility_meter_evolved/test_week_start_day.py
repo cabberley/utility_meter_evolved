@@ -24,6 +24,7 @@ from custom_components.utility_meter_next_gen.const import (
     CONF_SOURCE_CALC_MULTIPLIER,
     CONF_SOURCE_CALC_SENSOR,
     CONF_SOURCE_SENSOR,
+    CONF_TARIFF,
     CONF_TARIFF_ENTITY,
     CONF_TARIFFS,
     CONF_WEEK_START_DAY,
@@ -143,6 +144,65 @@ async def test_setup_resolves_week_start_in_executor(
 
     resolver.assert_called_once_with(configured_day, "en", country)
     assert meter_sensor.call_args.kwargs["week_start_day"] == expected
+
+
+async def test_platform_tariffs_share_locale_snapshot(hass: HomeAssistant) -> None:
+    """All tariffs use the initial locale even if it changes during setup."""
+    hass.config.language = "en"
+    hass.config.country = "US"
+    options = {
+        CONF_SOURCE_SENSOR: "sensor.energy",
+        CONF_SOURCE_CALC_SENSOR: None,
+        CONF_SOURCE_CALC_MULTIPLIER: 1,
+        CONF_CONFIG_CALIBRATE_VALUE: 0,
+        CONF_CONFIG_CALIBRATE_CALC_VALUE: 0,
+        CONF_METER_TYPE: WEEKLY,
+        CONF_METER_OFFSET: {"days": 0, "hours": 0, "minutes": 0},
+        CONF_METER_DELTA_VALUES: False,
+        CONF_METER_NET_CONSUMPTION: False,
+        CONF_METER_PERIODICALLY_RESETTING: True,
+        CONF_SENSOR_ALWAYS_AVAILABLE: False,
+    }
+    hass.data[DATA_UTILITY] = {"energy": {**options, DATA_TARIFF_SENSORS: []}}
+    added_entities = MagicMock()
+
+    def create_sensor(**kwargs):
+        hass.config.language = "de"
+        hass.config.country = "DE"
+        return MagicMock()
+
+    with (
+        patch(
+            "custom_components.utility_meter_next_gen.sensor._resolve_week_start_day",
+            wraps=_resolve_week_start_day,
+        ) as resolver,
+        patch(
+            "custom_components.utility_meter_next_gen.sensor.UtilityMeterSensor",
+            side_effect=create_sensor,
+        ) as meter_sensor,
+        patch(
+            "custom_components.utility_meter_next_gen.sensor.entity_platform.async_get_current_platform",
+        ),
+    ):
+        await async_setup_platform(
+            hass,
+            {},
+            added_entities,
+            {
+                tariff: {**options, CONF_METER: "energy", CONF_TARIFF: tariff}
+                for tariff in ("peak", "offpeak")
+            },
+        )
+
+    resolver.assert_called_once_with("default", "en", "US")
+    assert meter_sensor.call_count == 2
+    assert [call.kwargs["week_start_day"] for call in meter_sensor.call_args_list] == [
+        0,
+        0,
+    ]
+    added_entities.assert_called_once_with(
+        hass.data[DATA_UTILITY]["energy"][DATA_TARIFF_SENSORS]
+    )
 
 
 @pytest.mark.parametrize(
