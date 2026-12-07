@@ -187,66 +187,63 @@ async def async_setup_entry(
 ) -> None:
     """Initialize Utility Meter config entry."""
     entry_id = config_entry.entry_id
+    options = dict(config_entry.options)
+    name = config_entry.title
     registry = er.async_get(hass)
     # Validate + resolve entity registry id to entity_id
     source_entity_id = er.async_validate_entity_id(
-        registry, config_entry.options[CONF_SOURCE_SENSOR]
+        registry, options[CONF_SOURCE_SENSOR]
     )
     device = async_entity_id_to_device(
         hass,
         source_entity_id,
     )
-    if config_entry.options[CONF_SOURCE_CALC_SENSOR] is not None:
+    if options[CONF_SOURCE_CALC_SENSOR] is not None:
         source_calc_entity_id = er.async_validate_entity_id(
-            registry, config_entry.options[CONF_SOURCE_CALC_SENSOR]
+            registry, options[CONF_SOURCE_CALC_SENSOR]
         )
     else:
         source_calc_entity_id = None
-    calibrate_calc_apply = config_entry.options.get(
-        CONF_CONFIG_CALIBRATE_CALC_APPLY, None
-    )
-    calibrate_calc_value = config_entry.options.get(
+    calibrate_calc_apply = options.get(CONF_CONFIG_CALIBRATE_CALC_APPLY)
+    calibrate_calc_value = options.get(
         CONF_CONFIG_CALIBRATE_CALC_SENSOR
-    ) or config_entry.options.get(CONF_CONFIG_CALIBRATE_CALC_VALUE, Decimal(0))
-    calibrate_apply = config_entry.options.get(CONF_CONFIG_CALIBRATE_APPLY, None)
-    calibrate_value = config_entry.options.get(
-        CONF_CONFIG_CALIBRATE_SENSOR
-    ) or config_entry.options.get(CONF_CONFIG_CALIBRATE_VALUE, Decimal(0))
+    ) or options.get(CONF_CONFIG_CALIBRATE_CALC_VALUE, Decimal(0))
+    calibrate_apply = options.get(CONF_CONFIG_CALIBRATE_APPLY)
+    calibrate_value = options.get(CONF_CONFIG_CALIBRATE_SENSOR) or options.get(
+        CONF_CONFIG_CALIBRATE_VALUE, Decimal(0)
+    )
     for key, value in (
         (CONF_CONFIG_CALIBRATE_SENSOR, calibrate_value),
         (CONF_CONFIG_CALIBRATE_CALC_SENSOR, calibrate_calc_value),
     ):
-        if config_entry.options.get(key):
+        if options.get(key):
             resolved = er.async_validate_entity_id(registry, value)
             if key == CONF_CONFIG_CALIBRATE_SENSOR:
                 calibrate_value = resolved
             else:
                 calibrate_calc_value = resolved
-    create_calc_sensor = config_entry.options[CONF_CREATE_CALCULATION_SENSOR]
-    cron_pattern = config_entry.options[CONF_CRON_PATTERN]
-    delta_values = config_entry.options[CONF_METER_DELTA_VALUES]
-    meter_offset = config_entry.options[CONF_METER_OFFSET]
-    meter_type = config_entry.options[CONF_METER_TYPE]
+    create_calc_sensor = options[CONF_CREATE_CALCULATION_SENSOR]
+    cron_pattern = options[CONF_CRON_PATTERN]
+    delta_values = options[CONF_METER_DELTA_VALUES]
+    meter_offset = options[CONF_METER_OFFSET]
+    meter_type = options[CONF_METER_TYPE]
+    tariff_entity = hass.data[DATA_UTILITY][entry_id][CONF_TARIFF_ENTITY]
     week_start_day = await hass.async_add_executor_job(
         _resolve_week_start_day,
-        config_entry.options.get(CONF_WEEK_START_DAY, WEEK_START_DAY_DEFAULT),
+        options.get(CONF_WEEK_START_DAY, WEEK_START_DAY_DEFAULT),
         hass.config.language,
         hass.config.country,
     )
     if meter_type == "none":
         meter_type = None
-    name = config_entry.title
-    net_consumption = config_entry.options[CONF_METER_NET_CONSUMPTION]
-    periodically_resetting = config_entry.options[CONF_METER_PERIODICALLY_RESETTING]
-    sensor_always_available = config_entry.options.get(
-        CONF_SENSOR_ALWAYS_AVAILABLE, False
-    )
-    source_calc_multiplier = config_entry.options[CONF_SOURCE_CALC_MULTIPLIER]
-    tariff_entity = hass.data[DATA_UTILITY][entry_id][CONF_TARIFF_ENTITY]
+    net_consumption = options[CONF_METER_NET_CONSUMPTION]
+    periodically_resetting = options[CONF_METER_PERIODICALLY_RESETTING]
+    sensor_always_available = options.get(CONF_SENSOR_ALWAYS_AVAILABLE, False)
+    source_calc_multiplier = options[CONF_SOURCE_CALC_MULTIPLIER]
 
     meters = []
     calc_sensors = []
-    tariffs = config_entry.options[CONF_TARIFFS]
+    tariffs = options[CONF_TARIFFS]
 
     if (
         meter_type is not None
@@ -511,22 +508,26 @@ async def async_setup_platform(
         )
         return
 
+    configurations = [
+        (dict(conf), dict(hass.data[DATA_UTILITY][conf[CONF_METER]]))
+        for conf in discovery_info.values()
+    ]
     meters = []
-    for conf in discovery_info.values():
+    for conf, meter_config in configurations:
         meter = conf[CONF_METER]
-        conf_meter_source = hass.data[DATA_UTILITY][meter][CONF_SOURCE_SENSOR]
+        conf_meter_source = meter_config[CONF_SOURCE_SENSOR]
         conf_meter_calc_multiplier = conf[CONF_SOURCE_CALC_MULTIPLIER]
-        conf_meter_calc_source = hass.data[DATA_UTILITY][meter][CONF_SOURCE_CALC_SENSOR]
+        conf_meter_calc_source = meter_config[CONF_SOURCE_CALC_SENSOR]
         conf_meter_calibration_value = conf[CONF_CONFIG_CALIBRATE_VALUE]
         conf_meter_calibration_calc_value = conf[CONF_CONFIG_CALIBRATE_CALC_VALUE]
-        conf_meter_unique_id = hass.data[DATA_UTILITY][meter].get(CONF_UNIQUE_ID)
+        conf_meter_unique_id = meter_config.get(CONF_UNIQUE_ID)
         conf_sensor_tariff = conf.get(CONF_TARIFF, SINGLE_TARIFF)
         conf_sensor_unique_id = (
             f"{conf_meter_unique_id}_{conf_sensor_tariff}"
             if conf_meter_unique_id
             else None
         )
-        conf_meter_name = hass.data[DATA_UTILITY][meter].get(CONF_NAME, meter)
+        conf_meter_name = meter_config.get(CONF_NAME, meter)
         conf_sensor_tariff = conf.get(CONF_TARIFF)
 
         suggested_entity_id = None
@@ -537,30 +538,22 @@ async def async_setup_platform(
         else:
             conf_sensor_name = conf_meter_name
 
-        conf_meter_type = hass.data[DATA_UTILITY][meter].get(CONF_METER_TYPE)
+        conf_meter_type = meter_config.get(CONF_METER_TYPE)
         week_start_day = await hass.async_add_executor_job(
             _resolve_week_start_day,
             WEEK_START_DAY_DEFAULT,
             hass.config.language,
             hass.config.country,
         )
-        conf_meter_offset = hass.data[DATA_UTILITY][meter][CONF_METER_OFFSET]
-        conf_meter_delta_values = hass.data[DATA_UTILITY][meter][
-            CONF_METER_DELTA_VALUES
-        ]
-        conf_meter_net_consumption = hass.data[DATA_UTILITY][meter][
-            CONF_METER_NET_CONSUMPTION
-        ]
-        conf_meter_periodically_resetting = hass.data[DATA_UTILITY][meter][
+        conf_meter_offset = meter_config[CONF_METER_OFFSET]
+        conf_meter_delta_values = meter_config[CONF_METER_DELTA_VALUES]
+        conf_meter_net_consumption = meter_config[CONF_METER_NET_CONSUMPTION]
+        conf_meter_periodically_resetting = meter_config[
             CONF_METER_PERIODICALLY_RESETTING
         ]
-        conf_meter_tariff_entity = hass.data[DATA_UTILITY][meter].get(
-            CONF_TARIFF_ENTITY
-        )
-        conf_cron_pattern = hass.data[DATA_UTILITY][meter].get(CONF_CRON_PATTERN)
-        conf_sensor_always_available = hass.data[DATA_UTILITY][meter][
-            CONF_SENSOR_ALWAYS_AVAILABLE
-        ]
+        conf_meter_tariff_entity = meter_config.get(CONF_TARIFF_ENTITY)
+        conf_cron_pattern = meter_config.get(CONF_CRON_PATTERN)
+        conf_sensor_always_available = meter_config[CONF_SENSOR_ALWAYS_AVAILABLE]
         meter_sensor = UtilityMeterSensor(
             cron_pattern=conf_cron_pattern,
             delta_values=conf_meter_delta_values,
