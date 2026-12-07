@@ -11,6 +11,6 @@
   "issue_tracker": "https://github.com/cabberley/utility_meter_evolved/issues",
   "requirements": ["babel>=2.18.0"],
   "ssdp": [],
-  "version": "2026.10.0",
+  "version": "2026.12.0",
   "zeroconf": []
 }
