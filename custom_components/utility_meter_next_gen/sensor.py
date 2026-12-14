@@ -118,6 +118,13 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# energy_storage and volume_storage only allow the measurement state class, but
+# a meter reports total or total_increasing, so it reports the plain class
+_STORAGE_DEVICE_CLASS_METER_CLASS = {
+    SensorDeviceClass.ENERGY_STORAGE: SensorDeviceClass.ENERGY,
+    SensorDeviceClass.VOLUME_STORAGE: SensorDeviceClass.VOLUME,
+}
+
 
 def validate_is_number(value):
     """Validate value is a number."""
@@ -1112,7 +1119,10 @@ class UtilityMeterSensor(RestoreSensor):
     def device_class(self):
         """Return the device class of the sensor."""
         if self._input_device_class is not None:
-            return self._input_device_class
+            # A meter accumulates, and storage classes only allow measurement
+            return _STORAGE_DEVICE_CLASS_METER_CLASS.get(
+                self._input_device_class, self._input_device_class
+            )
         if (
             self.native_unit_of_measurement
             in DEVICE_CLASS_UNITS[SensorDeviceClass.ENERGY]
