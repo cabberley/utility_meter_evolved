@@ -1111,6 +1111,10 @@ class UtilityMeterSensor(RestoreSensor):
     @property
     def device_class(self):
         """Return the device class of the sensor."""
+        if self._input_device_class == SensorDeviceClass.ENERGY_STORAGE:
+            return SensorDeviceClass.ENERGY
+        if self._input_device_class == SensorDeviceClass.VOLUME_STORAGE:
+            return SensorDeviceClass.VOLUME
         if self._input_device_class is not None:
             return self._input_device_class
         if (
