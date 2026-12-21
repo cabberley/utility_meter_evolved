@@ -47,6 +47,8 @@ Use Delta Values off for a cumulative counter and select Periodically resetting 
 
 **Check:** a water reading from `82.100` to `82.125 m³` adds `0.025 m³` (25 litres). The meter retains the source's units; it does not automatically convert m³ to litres or gas volume into kWh.
 
+For storage sources, the meter uses the `energy` or `volume` device class rather than `energy_storage` or `volume_storage`, because it reports accumulated changes rather than the stored quantity.
+
 For a billing month starting on the 15th, use [a custom billing schedule](schedules.md#monthly-billing-on-the-15th). For water priced per m³, the [cost guide](costs.md) works with that unit too. Gas priced per kWh needs an energy source or a separate, appropriate volume-to-energy conversion upstream.
 
 ## Import, export, and net consumption
